@@ -10,7 +10,7 @@ class RPC:
         self.seq=0
         threading.Thread(target=self.pump,daemon=True).start()
         try:
-            self.info=self.call('initialize',{'clientInfo':{'name':'codextree','title':'CodexTree','version':'0.2.0'},'capabilities':{'experimentalApi':True}})
+            self.info=self.call('initialize',{'clientInfo':{'name':'codextree','title':'CodexTree','version':'0.3.0'},'capabilities':{'experimentalApi':True}})
             self.write({'method':'initialized'})
         except Exception:
             self.close()

@@ -1,6 +1,6 @@
 """CodexTree local worker. Only stdout and stdin are connected to our desktop UI."""
 from rpc import RPC, compare, open_native, compact
-from activity import Activity
+from activity import Activity, LogChanges
 from project_archive import archive_batch
 from changes import execute, Refused, apply_names, project_labels
 import base64, json, queue, sqlite3, sys, threading, time, uuid, re, unicodedata
@@ -50,7 +50,7 @@ def group_rows(rows,snapshot):
             row['project']='project:'+pid
     return groups+([dict(id='project:unassigned',name='未归属项目')] if loose else [])
 
-def catalog(api, cache, archives=False,native_cache=None,activity=None,unread=None,badge_only=False,revisions=None):
+def catalog(api, cache, archives=False,native_cache=None,activity=None,unread=None,badge_only=False,revisions=None,fast=False):
     rows={}
     failures=0
     for archived in ([False,True] if archives else [False]):
@@ -58,7 +58,7 @@ def catalog(api, cache, archives=False,native_cache=None,activity=None,unread=No
         seen=set()
         while True:
             page=api.call('thread/list',dict(limit=100,sortKey='updated_at',
-                          modelProviders=[],archived=archived,cursor=cursor))
+                          modelProviders=[],archived=archived,cursor=cursor,**({'useStateDbOnly':True} if fast else {})))
             # The receipt belongs to this list page, not to each thread payload.
             receipts=page.get('readStates') or {}
             for t in page['data']:
@@ -72,7 +72,7 @@ def catalog(api, cache, archives=False,native_cache=None,activity=None,unread=No
                         unread.add(tid)
                 if badge_only:continue
                 if activity is not None and not archived:
-                    activity[tid]=((t.get('status') or {}).get('type'),t.get('path'))
+                    activity[tid]=(t.get('status') or {},t.get('path'))
                 parent=identity(t.get('forkedFromId'))
                 if not parent and tid not in cache:
                     try:
@@ -121,14 +121,14 @@ def indexed_threads(api, **filters):
         if cursor in seen:raise RuntimeError('pagination')
         seen.add(cursor)
 
-def side_snapshot(home,rows,activity):
+def side_snapshot(home,rows,activity,titles=None):
     # Count, parent links, paths and unread flags share a read-only snapshot.
     # No message text, previews or receipt payloads are selected.
     try:
         path=(Path(home)/'state_5.sqlite').resolve()
         with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=0.15)) as db:
             db.execute('PRAGMA query_only=ON')
-            fields="SELECT t.id,t.attached_thread_parent_id,t.rollout_path,"
+            fields="SELECT t.id,t.attached_thread_parent_id,t.rollout_path,"+("coalesce(nullif(t.name,''),t.title)," if titles is not None else "")
             where=" WHERE t.attached_thread_parent_id IS NOT NULL AND t.archived=0"
             try:
                 items=db.execute(fields+"r.first_unread_turn IS NOT NULL FROM threads t "
@@ -141,11 +141,13 @@ def side_snapshot(home,rows,activity):
     parents={}
     unread=[]
     for row in rows.values():row['sideCount']=0
-    for child,parent,filename,pending in items:
+    for record in items:
+        child,parent,filename,pending=record[0],record[1],record[2],record[-1]
         tid=identity(child)
         if not tid or parent not in rows or tid==parent:continue
         rows[parent]['sideCount']+=1
         parents[tid]=parent
+        if titles is not None:titles[tid]=(record[3] or '侧边聊天')[:256]
         activity[tid]=('notLoaded',filename)
         if pending:unread.append(tid)
     return parents,sorted(unread)
@@ -272,28 +274,32 @@ def main():
     names={}
     native_cache={}
     old_projects=None
-    tracker=None
+    tracker=signal=None
+    dirty=True
     last_active=None
     last_unread=last_sides=last_revisions=None
     check_at=0
     try:
         while True:
             now=time.monotonic()
-            if tracker and not badge_only and now>=check_at:
-                active=tracker.snapshot()
-                if active!=last_active:
-                    send(running=active)
-                    last_active=active
-                check_at=now+2
-            try: cmd=incoming.get(timeout=max(0,(min(due,check_at) if tracker and not badge_only else due)-time.monotonic()))
+            if tracker and now>=check_at:
+                if signal.due(now,dirty):
+                    dirty=False
+                    active=tracker.snapshot()
+                    state=(active,tracker.waiting,tracker.started)
+                    if state!=last_active or tracker.finished:
+                        send(running=active,waiting=tracker.waiting,started=tracker.started,finished=tracker.finished)
+                        last_active=state
+                check_at=now+(3 if badge_only else 2)
+            try: cmd=incoming.get(timeout=max(0,(min(due,check_at) if tracker else due)-time.monotonic()))
             except queue.Empty:
                 if time.monotonic()<due:continue
                 cmd='poll'
             if cmd=='stop': return
             if cmd=='badge-on':
                 badge_only=True
-                # Pause log checks without throwing away the last known file offsets.
-                last_active=last_revisions=None
+                # Keep the launcher live with the same incremental tracker.
+                check_at=0
                 continue
             if cmd=='badge-off':
                 badge_only=False
@@ -379,25 +385,34 @@ def main():
             if cmd.startswith('archive '): archives=cmd.endswith('1')
             if cmd not in ('poll','projects'): cache.clear()
             try:
-                if api is None: api=RPC([sys.argv[1],'app-server'])
-                if badge_only and cmd=='poll':
-                    unread=set()
-                    catalog(api,cache,unread=unread,badge_only=True)
-                    if unread!=last_unread:
-                        send(unread=sorted(unread))
-                        last_unread=unread
-                    due=time.monotonic()+5
-                    continue
+                if api is None:
+                    api=RPC([sys.argv[1],'app-server'])
+                    version=re.search(r'\b\d+\.\d+\.\d+(?:-alpha\.[.\d]+)?',api.info.get('userAgent',''))
+                    send(localVersion=version.group() if version else '版本未知')
                 if cmd not in ('poll','projects'):native_cache.clear()
                 activity={}
                 unread=set()
                 revisions={}
-                rows,errors=catalog(api,cache,archives,native_cache,activity,unread,revisions=revisions)
+                try:
+                    rows,errors=catalog(api,cache,archives,native_cache,activity,unread,revisions=revisions,fast=badge_only and cmd=='poll')
+                except RuntimeError:
+                    if not badge_only:raise
+                    rows,errors=catalog(api,cache,archives,native_cache,activity,unread,revisions=revisions)
                 home=api.info.get('codexHome') or Path.home()/'.codex'
-                side_state=None if badge_only else side_snapshot(home,rows,activity)
-                if tracker is None:tracker=Activity(home)
-                tracker.bind(activity)
-                check_at=0
+                side_titles={}
+                side_state=side_snapshot(home,rows,activity,side_titles)
+                if side_state is None:
+                    side_state=side_snapshot(home,rows,activity)
+                if side_state is not None:side_state=(*side_state,side_titles)
+                if tracker is None:
+                    tracker=Activity(home)
+                    signal=LogChanges(tracker.root)
+                    prior_activity=None
+                if prior_activity!=activity:
+                    tracker.bind(activity)
+                    prior_activity=activity
+                    dirty=True
+                    check_at=0
                 warning=''
                 try:
                     snapshot=native_projects(api.info.get('codexHome') or Path.home()/'.codex')
@@ -421,7 +436,7 @@ def main():
                     send(rows=list(rows.values()),projects=groups,missing=errors,warning=warning)
                     last=current
                 if side_state is not None and side_state!=last_sides:
-                    send(sideParents=side_state[0],sideUnread=side_state[1])
+                    send(sideParents=side_state[0],sideUnread=side_state[1],sideTitles=side_state[2])
                     last_sides=side_state
                 if unread!=last_unread or revisions!=last_revisions:
                     send(unread=sorted(unread),revisions=revisions)
@@ -429,12 +444,15 @@ def main():
             except Exception as e:
                 send(error='连接失败，正在重试 · '+type(e).__name__)
                 if api: api.close()
+                send(localVersion='未连接')
+                if signal:signal.close()
                 api=last=tracker=last_active=last_unread=last_sides=last_revisions=None
                 send(sideParents={},sideUnread=[])
                 send(unread=[],revisions={})
-                send(running=[])
+                send(running=[],waiting={},started={},finished=[])
             due=time.monotonic()+5
     finally:
+        if signal:signal.close()
         if api: api.close()
 
 if __name__=='__main__': main()

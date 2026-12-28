@@ -35,10 +35,13 @@ partial class Dock {
     HashSet<string> sideUnread=new HashSet<string>();
     readonly HashSet<string> parentsWithUnread=new HashSet<string>(),parentsRunning=new HashSet<string>();
     void UpdateSideMarks(){
-        parentsWithUnread.Clear();parentsRunning.Clear();
+        parentsWithUnread.Clear();parentsRunning.Clear();sideBusy.Clear();
         foreach(var pair in sideParents){
             if(sideUnread.Contains(pair.Key))parentsWithUnread.Add(pair.Value);
-            if(activeThreads.Contains(pair.Key))parentsRunning.Add(pair.Value);
+            if(activeThreads.Contains(pair.Key)){
+                parentsRunning.Add(pair.Value);
+                if(!sideBusy.ContainsKey(pair.Value)||waiting.ContainsKey(pair.Key))sideBusy[pair.Value]=pair.Key;
+            }
         }
     }
     string SideHint(string id){
@@ -51,17 +54,19 @@ partial class Dock {
     }
     const int SideHead=46,SideRow=41;
     string sideToken,sideParent,sideDown,chosenSide;
+    bool workSides;
     Entry[] sides=new Entry[0];
     Point sideAnchor;
     int sideOffset,sideHover=-1;
     int SideCapacity {get{return Math.Max(1,Math.Min(8,(MapBody.Height-SideHead-34)/SideRow));}}
     Rectangle SideBox {
         get{
-            Node n;
-            if(sideParent==null||sides.Length==0||!MapVisible||cam==null||!index.TryGetValue(sideParent,out n))return Rectangle.Empty;
+            Node n=null;
+            if(sideParent==null||sides.Length==0||!MapVisible||cam==null||(!workSides&&!index.TryGetValue(sideParent,out n)))return Rectangle.Empty;
             var b=MapBody;
             int h=SideHead+Math.Min(sides.Length,SideCapacity)*SideRow+8;
             int y=Math.Max(b.Top+12,Math.Min(b.Bottom-12-h,sideAnchor.Y-h/2));
+            if(workSides)return new Rectangle(b.Left+9,y,Math.Min(322,b.Width-18),h);
             bool right=sideAnchor.X<=Center.X;
             int w=Math.Min(322,Math.Max(140,(right?b.Right-sideAnchor.X:sideAnchor.X-b.Left)-24));
             int x=right?Math.Min(b.Right-w-12,Math.Max(sideAnchor.X+12,ToViewport(n.box.Right,n.mid).X+12)):
@@ -71,13 +76,13 @@ partial class Dock {
     }
     void CloseSides(){
         if(sideParent==null)return;
-        sideParent=sideToken=sideDown=chosenSide=null;
+        workSides=false;sideParent=sideToken=sideDown=chosenSide=null;
         sideHover=-1;sideOffset=0;sides=new Entry[0];tips.Hide(this);Invalidate();
     }
-    void RequestSides(string id,Point at){
+    void RequestSides(string id,Point at,bool fromWork=false){
         CloseSides();
         if(SideCount(id)==0)return;
-        sideParent=id;sideAnchor=at;sideToken=Guid.NewGuid().ToString("N");
+        workSides=fromWork;sideParent=id;sideAnchor=at;sideToken=Guid.NewGuid().ToString("N");
         sideUntil=DateTime.UtcNow.AddSeconds(8);
         Send("sides "+id+" "+sideToken);
     }
@@ -165,9 +170,9 @@ partial class Dock {
                 UnreadDot(g,right-5,topY+SideRow/2,4.5f,1.3f);right-=18;
             }
             if(live){
-                right-=54;
-                Box(g,runBadge,right,topY+9,54,23,11);
-                LabelAt(g,"运行中",nodeMeta,runBadgeInk,right,topY,54,SideRow,true);
+                right-=88;bool wait=NeedsUser(sides[i].id);
+                Box(g,wait?amber:runBadge,right,topY+9,88,23,11);
+                LabelAt(g,TaskLabel(sides[i].id),nodeMeta,wait?amberText:runBadgeInk,right,topY,88,SideRow,true);
                 right-=6;
             }
             LabelAt(g,sides[i].name,normal,live?runText:selected?green:ink,x+40,topY,right-x-40,SideRow);

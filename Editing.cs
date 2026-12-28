@@ -153,6 +153,7 @@ partial class Dock {
         string id=entry.id;
         menu.Items.Add(todos.Contains(id)?"取消待办":"设为待办",null,(s,e)=>{
             if(!todos.Remove(id))todos.Add(id);
+            RefreshWork();
             Save();Invalidate();
         });
         menu.Items.Add(new ToolStripSeparator());

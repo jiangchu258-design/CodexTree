@@ -19,3 +19,5 @@ backup-*/
 read-fixture-*/
 .vs/
 .vscode/
+layout-backups/
+workspace-stage-*/

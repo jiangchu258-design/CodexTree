@@ -19,7 +19,7 @@ partial class Dock {
         byId=entries.ToDictionary(t=>t.id);
         projectCount=projects.Count(p=>p.id!=Loose);
         branchCount=entries.Count(t=>t.up!=null||t.parentHint.Length!=0);
-        Build();Highlight();
+        RefreshWork();Build();Highlight();
     }
     void SetArchived(string id,bool archive){
         var group=allGroups.FirstOrDefault(g=>g.id==id);

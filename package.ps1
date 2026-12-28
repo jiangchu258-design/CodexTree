@@ -1,6 +1,6 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $base = $PSScriptRoot
-$version = '0.2.0'
+$version = '0.3.0'
 $name = "CodexTree-v$version-windows-x64"
 $destination = Join-Path $base 'dist'
 $null = New-Item -ItemType Directory -Force -Path $destination
@@ -8,7 +8,8 @@ $zip = Join-Path $destination "$name.zip"
 $files = @(
     'CodexTree.exe','worker.py','activity.py','rpc.py','changes.py','project_archive.py',
     'Install.cmd','Restore.cmd','Uninstall.cmd','setup.ps1',
-    'README.md','docs/guide.md','docs/canvas.png','docs/side-chats.png','docs/night.png'
+    'README.md','docs/guide.md','docs/canvas.png','docs/side-chats.png','docs/night.png',
+    'docs/busy.png','docs/approval.png','docs/popup.png'
 )
 Push-Location $base
 try {

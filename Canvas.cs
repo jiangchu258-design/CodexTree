@@ -60,7 +60,7 @@ partial class Dock {
     bool mapHeld,moved,rightPan;
     string pressedId;
     bool MapVisible {get{return cfg.canvas&&!cfg.slim&&point=="";}}
-    Rectangle MapBody {get{return new Rectangle(1,Bar,Math.Max(1,Width-2),Math.Max(1,Height-Bar-Foot));}}
+    Rectangle MapBody {get{return new Rectangle(1+WorkWidth,Bar,Math.Max(1,Width-2-WorkWidth),Math.Max(1,Height-Bar-Foot));}}
     Point Center {get{var b=MapBody;return new Point(b.Left+b.Width/2,b.Top+b.Height/2);}}
     Rectangle ProjectButton {get{return Compact?new Rectangle(48,15,Width-265,37):new Rectangle(147,15,Math.Max(110,Math.Min(232,Width-508)),37);}}
     void ReleaseMap(){
@@ -216,8 +216,8 @@ partial class Dock {
         using(var b=new SolidBrush(color))g.DrawString(text,font,b,new RectangleF(x,y,w,h),lineFormat);
     }
     // A visual marker only. Its size stays legible at normal overview zooms.
-    void TodoPin(Graphics g,float x,float y){
-        float scale=Math.Min(1.65f,Math.Max(1f,.94f/cam.zoom));
+    void TodoPin(Graphics g,float x,float y,bool fixedSize=false){
+        float scale=fixedSize ? .86f : Math.Min(1.65f,Math.Max(1f,.94f/cam.zoom));
         var state=g.Save();
         g.TranslateTransform(x+11,y+5);
         g.ScaleTransform(scale,scale);
@@ -247,10 +247,10 @@ partial class Dock {
     void DrawCard(Graphics g,Node n,bool selected,bool path){
         float x=n.box.Left,y=n.box.Top,w=n.box.Width,h=n.box.Height;
         var t=n.data;bool root=t.header,hot=n==mapHover;
-        bool todo=todos.Contains(t.id),running=Running(t);
+        bool todo=todos.Contains(t.id),running=Running(t),wait=NeedsUser(t.id);
         float radius=root?23:20;
-        Color face=running?(hot?runHover:runFace):todo?(hot?todoHover:todoFill):root?projectFace:selected?cardTint:surface;
-        Color outline=running?runEdge:todo&&!selected?todoEdge:root?(hot?green:edge):selected?green:hot?cardHover:cardBorder;
+        Color face=wait?amber:running?(hot?runHover:runFace):todo?(hot?todoHover:todoFill):root?projectFace:selected?cardTint:surface;
+        Color outline=wait?C("DEAB2C"):running?runEdge:todo&&!selected?todoEdge:root?(hot?green:edge):selected?green:hot?cardHover:cardBorder;
         using(var sh=Round(x,y+3,w,h,radius))using(var b=new SolidBrush(Color.FromArgb(11,19,68,54)))g.FillPath(b,sh);
         using(var card=Round(x,y,w,h,radius))using(var b=new SolidBrush(face))using(var p=new Pen(outline,running?Math.Max(2.4f,Math.Min(5,1.8f/cam.zoom)):selected?2:1.15f)){
             g.FillPath(b,card);g.DrawPath(p,card);
@@ -280,7 +280,7 @@ partial class Dock {
             bool sideNew=sideCount>0&&parentsWithUnread.Contains(t.id);
             bool sideLive=sideCount>0&&parentsRunning.Contains(t.id);
             Color a=selected?green:dim;
-            Color titleColor=running?runText:selected?pine:ink;
+            Color titleColor=wait?amberText:running?runText:selected?pine:ink;
             if(cam.zoom<.51f&&h==CardH){
                 if(running)using(var dot=new SolidBrush(runBadge))g.FillEllipse(dot,x+(todo?30:12),y+9,13,13);
                 float z=cam.zoom;
@@ -316,13 +316,14 @@ partial class Dock {
                     end-=bw+5;
                 }
                 if(selected){MapText(g,"当前",nodeMeta,green,end-32,meta,32,27);end-=36;}
-                if(running){
-                    using(var badge=Round(x+14,meta+1,77,25,13))
-                    using(var fill=new SolidBrush(runBadge))
-                    using(var mark=new SolidBrush(runBadgeInk)){
+                if(running||wait){
+                    float badgeW=Math.Min(116,end-x-18);
+                    using(var badge=Round(x+14,meta+1,badgeW,25,13))
+                    using(var fill=new SolidBrush(wait?C("FFCF55"):runBadge))
+                    using(var mark=new SolidBrush(wait?C("583800"):runBadgeInk)){
                         g.FillPath(fill,badge);
                         g.FillEllipse(mark,x+24,meta+10,7,7);
-                        MapText(g,"运行中",nodeMeta,runBadgeInk,x+37,meta,48,27);
+                        MapText(g,TaskLabel(t.id,badgeW<103),nodeMeta,mark.Color,x+36,meta,badgeW-24,27);
                     }
                 }else{
                 using(var pen=new Pen(a,1.45f)){
@@ -359,7 +360,7 @@ partial class Dock {
         var clip=MapBody;
         if(!g.ClipBounds.IntersectsWith(clip))return;
         using(var bg=new SolidBrush(paper))g.FillRectangle(bg,clip);
-        if(cam==null){LabelAt(g,status==""?"暂无项目或会话":status,normal,dim,8,Center.Y-20,Width-16,40,true);return;}
+        if(cam==null){LabelAt(g,status==""?"暂无项目或会话":status,normal,dim,clip.Left+8,Center.Y-20,clip.Width-16,40,true);return;}
         var gs=g.Save();g.SetClip(clip,CombineMode.Intersect);
         float z=cam.zoom,ox=Center.X-z*cam.x,oy=Center.Y-z*cam.y;
         float spacing=24*z;
@@ -544,6 +545,8 @@ partial class Dock {
         pickedProject=overProject=null;moving=dropTarget=null;mapHeld=false;pressedId=null;Capture=false;mapHover=null;Cursor=Cursors.Default;
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
+        if(!Capture&&miniHeld){miniHeld=false;Changed();}
+        if(!Capture&&dragKey!=null){workPress=dragKey=dropKey=null;draggingTask=false;Invalidate();}
         if(!Capture&&windowHeld)FinishWindowMove(false);
         if(!Capture&&grip!=0)EndGrip();
         if(!Capture&&mapHeld){pickedProject=overProject=null;moving=dropTarget=null;mapHeld=false;pressedId=null;if(moved)Changed();}

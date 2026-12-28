@@ -2,7 +2,7 @@
 
 把 Windows 版 Codex 里的项目、会话、Fork 和侧聊放在同一张可缩放的画布上。双击会话回到 Codex 继续工作，单击桌面奶蛙回到画布，在原来的缩放比例下找到当前节点。
 
-**[下载 Windows x64 版 · v0.2.0 ZIP](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.2.0/CodexTree-v0.2.0-windows-x64.zip)**　·　[所有版本](https://github.com/jiangchu258-design/CodexTree/releases)　·　[操作手册](docs/guide.md)　·　[常见问题](#常见问题)
+**[下载 Windows x64 版 · v0.3.0 ZIP](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.3.0/CodexTree-v0.3.0-windows-x64.zip)**　·　[所有版本](https://github.com/jiangchu258-design/CodexTree/releases)　·　[操作手册](docs/guide.md)　·　[常见问题](#常见问题)
 
 ![模拟项目中的会话分支、待办图钉和运行状态](docs/canvas.png)
 
@@ -21,7 +21,7 @@
 
 ### 2. 下载并解压
 
-1. 下载 [CodexTree-v0.2.0-windows-x64.zip](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.2.0/CodexTree-v0.2.0-windows-x64.zip)。在版本页手动下载时，选择带 `windows-x64` 的附件。GitHub 自动生成的 `Source code` 需要自行编译。
+1. 下载 [CodexTree-v0.3.0-windows-x64.zip](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.3.0/CodexTree-v0.3.0-windows-x64.zip)。在版本页手动下载时，选择带 `windows-x64` 的附件。GitHub 自动生成的 `Source code` 需要自行编译。
 2. 将 ZIP **完整解压**到当前用户可写的固定目录，例如 `%LOCALAPPDATA%\CodexTree`。保留子目录和同级文件，避免在压缩包中直接双击程序。
 3. 双击 `CodexTree.exe` 试用。若看到窄列表，点击右上角的「画布」。若只看到奶蛙，请先打开 Codex，再单击奶蛙。
 4. 需要开始菜单入口和登录自启动时，在解压目录里运行一次 `Install.cmd`。快捷方式指向这里，安装后请保留该目录。
@@ -29,10 +29,10 @@
 <details>
 <summary>可选 · 校验下载文件的 SHA-256</summary>
 
-在下载目录打开 PowerShell，执行以下命令，输出应与[同版本校验文件](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.2.0/CodexTree-v0.2.0-windows-x64.zip.sha256)中的哈希值一致，忽略大小写。若不一致，请先停止运行并检查下载的版本和文件。
+在下载目录打开 PowerShell，执行以下命令，输出应与[同版本校验文件](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.3.0/CodexTree-v0.3.0-windows-x64.zip.sha256)中的哈希值一致，忽略大小写。若不一致，请先停止运行并检查下载的版本和文件。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.2.0-windows-x64.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.3.0-windows-x64.zip'
 ```
 
 </details>
@@ -40,6 +40,22 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.2.0-windows-x64.zip'
 ### 3. 找到第一条会话
 
 按 **Ctrl+0** 查看全部项目，通过「项目导航」聚焦一个项目。展开项目后，双击任意主会话。画布会收起，Codex 会打开对应会话并尝试滚动到最新消息。完成工作后，单击奶蛙即可返回。能唯一识别当前会话时，工具会展开它的上级并居中显示。
+
+## 工作区与奶蛙提醒
+
+左侧工作区把**待办、等待操作、运行中、未读**分栏显示。单击栏标题可以分别折叠，重启后保留折叠状态。双击对话直接打开。运行中的对话会显示耗时。
+
+- **快速查找**　在工具窗口按 `Ctrl+F` 搜索项目名、会话标题和侧聊。按 `Enter` 打开选中的会话，`Ctrl+Enter` 在画布定位，`Esc` 关闭搜索。
+- **画布导航**　单击或拖动右下角缩略图可移动视野，缩放比例保持不变。单击标题可以折叠。窗口太小时缩略图会自动隐藏。
+- **调整待办**　拖动待办只改变当天的显示顺序。关联到同一会话的今日清单与工作区同步，次日恢复按新清单的优先级排序。详见[可选待办清单](docs/guide.md#可选待办清单)。
+
+| 运行中 | 等待审批或回复 | 悬停快捷列表 |
+| :---: | :---: | :---: |
+| ![灰白色分段转圈](docs/busy.png) | ![黄色叹号优先显示](docs/approval.png) | ![奶蛙快捷列表](docs/popup.png) |
+
+奶蛙左上角的灰白转圈表示有任务运行。需要审批或回复时，黄色叹号优先显示。右上角的红色数字表示未读数量。鼠标悬停后，双击快捷列表里的对话或侧聊即可打开，无需展开画布。检测到任务正常完成时，奶蛙会轻跳提醒。中断和失败不会触发完成提醒。
+
+等待提示依赖客户端状态或明确的本地事件，普通聊天里的问句不会自动算作等待回复。部分客户端可能没有提供这些事件，遇到不一致时请以 Codex 为准。审批仍需本人在 Codex 中完成。
 
 ## 画布操作速查
 
@@ -129,14 +145,16 @@ py -3 -c "import sys; print(sys.version); print(sys.executable)"
 
 - 工具通过本机标准输入输出与 Codex App Server 通信，使用 `codex://threads/<id>` 打开会话。项目创建、移除和部分侧聊操作依赖 Windows UI Automation。请保持原生侧栏可用。
 - 项目元数据、侧聊关系、已读回执和会话日志以只读方式访问。列表约每 5 秒刷新一次。平移和缩放只重绘画布，不会为每次鼠标移动请求聊天内容。
-- 运行状态优先使用 App Server 提供的信息。需要从本地日志推断时，首次分块回查任务事件，后续约每 2 秒检查变化并增量读取。收起画布时暂停运行检测，保留未读计数刷新。连续 1 小时没有写入时会清除推断的运行标记。
+- 优先读取本机 App Server 的任务状态。状态不可用时，从本地会话日志回查最近的任务事件，随后增量读取。画布收起时仍会检测任务状态，刷新频率降低。日志连续 1 小时没有更新时清除推断的运行标记。日志缺失或长时间静默可能导致误判。
 - 会话日志由 Codex 管理。结束任务或退出 CodexTree 不会清理这些文件。请勿在反馈问题时附上真实会话日志、个人布局、待办文件或包含工作信息的截图。
+
+在「··· → 本机兼容性检查」可以查看本机 App Server 版本和连接状态。程序不会连接 GitHub 检查更新。
 
 ## 更新、恢复与卸载
 
 | 目的 | 步骤 |
 | --- | --- |
-| 升级 | 右键奶蛙退出，备份 `state.json` 和可选的 `daily-plan.txt`，再将新版完整解压到原目录。换目录后需重新创建快捷方式 |
+| 升级 | 右键奶蛙退出，备份 `state.json`、`layout-backups` 目录和可选的 `daily-plan.txt`，再将新版完整解压到原目录。换目录后需重新创建快捷方式 |
 | 恢复布局 | 运行 `Restore.cmd`，用 `state.json.bak` 恢复布局。恢复前的状态保存在 `state.json.before-restore` |
 | 卸载 | 在原目录运行 `Uninstall.cmd`，退出工具并移除本用户的相关快捷方式。保留程序和个人文件，确认备份后可自行移除解压目录 |
 
@@ -147,6 +165,7 @@ py -3 -c "import sys; print(sys.version); print(sys.executable)"
 ```powershell
 .\build.ps1                # 编译桌面程序
 python -B tests/smoke.py   # 用模拟数据验证长任务识别和侧聊定位
+python -B tests/pulse.py   # 用模拟数据验证等待、完成和中断状态
 .\CodexTree.exe            # 在本机运行
 .\package.ps1              # 生成 Windows ZIP 和 SHA-256 校验文件
 ```

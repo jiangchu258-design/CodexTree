@@ -25,7 +25,7 @@ partial class Dock {
     }
 
     // Per-pixel alpha leaves the outside of the silhouette click-through.
-    sealed class Frog:Form {
+    sealed partial class Frog:Form {
         [StructLayout(LayoutKind.Sequential,Pack=1)]
         struct BlendFunction {public byte op,flags,alpha,format;}
         [DllImport("user32.dll",SetLastError=true)]
@@ -110,8 +110,8 @@ partial class Dock {
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 // Reserve space above the eyes inside the existing window, including at 40 px.
-                float inset=UnreadCount==0?0:Math.Max(6f,Width*.095f);
-                g.TranslateTransform(0,inset);
+                float inset=UnreadCount==0&&runningCount==0&&waitingCount==0&&jump==0?0:Math.Max(6f,Width*.095f);
+                g.TranslateTransform(0,inset-(jump==0?0:(float)Math.Abs(Math.Sin(jump*Math.PI/4))*Width*.085f));
                 g.ScaleTransform((Width-inset)/400f,(Height-inset)/410f);
                 g.TranslateTransform(-34,-39);
                 path.AddBeziers(new Point[]{
@@ -126,7 +126,7 @@ partial class Dock {
                     new Point(32,250),new Point(59,174),new Point(96,122),
                     new Point(130,72),new Point(192,48),new Point(244,47)});
                 g.FillPath(brush,path);
-                if(UnreadCount>0){g.ResetTransform();PaintCount(g);}
+                g.ResetTransform();PaintTask(g);if(UnreadCount>0)PaintCount(g);
             }
             return b;
         }
@@ -162,8 +162,9 @@ partial class Dock {
             menu.Items.Add(Options(true));menu.Items.Add(Options(false));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出会话树",null,(s,e)=>BeginInvoke(quit));
-            menu.Show(this,at);
+            optionsOpen=true;menu.Closed-=OptionsClosed;menu.Closed+=OptionsClosed;menu.Show(this,at);
         }
+        void OptionsClosed(object sender,ToolStripDropDownClosedEventArgs e){optionsOpen=false;}
         protected override void OnMouseDown(MouseEventArgs e){
             if(e.Button!=MouseButtons.Left)return;
             held=true;drag=false;start=PointToScreen(e.Location);anchor=Location;Capture=true;

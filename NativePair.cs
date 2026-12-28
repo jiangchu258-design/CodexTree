@@ -11,7 +11,8 @@ using CT=System.Windows.Automation.ControlType;
 partial class Dock {
     volatile int pairRun;
     void OpenPair(Response m){
-        if(m.pairToken!=canvasOpenToken||!MapVisible||sideParent!=m.parentId)return;
+        if(m.pairToken!=canvasOpenToken||(!MapVisible&&!quickPair)||sideParent!=m.parentId)return;
+        quickPair=false;
         canvasOpenToken=null;
         Entry t;
         Guid id;
@@ -20,7 +21,7 @@ partial class Dock {
         }
         try{Process.Start(new ProcessStartInfo("codex://threads/"+id){UseShellExecute=true});}
         catch{status="无法打开主会话";Invalidate();return;}
-        Slim();BringHost(host);
+        if(!cfg.slim)Slim();else CloseSides();BringHost(host);
         var w=host;int seq=pairRun;
         ThreadPool.QueueUserWorkItem(delegate {
             string note="";
