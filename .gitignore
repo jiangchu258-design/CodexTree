@@ -1,0 +1,21 @@
+# Do not commit local CodexTree or Codex data
+state.json*
+daily-plan*
+*.sqlite*
+*.jsonl
+*.log
+*.bak
+.env*
+__pycache__/
+*.py[cod]
+*.exe
+*.pdb
+*.zip
+*.sha256
+frog.res.png
+dist/
+backup-*/
+*-stage/
+read-fixture-*/
+.vs/
+.vscode/
