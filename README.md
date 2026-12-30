@@ -2,9 +2,11 @@
 
 把 Windows 版 Codex 里的项目、会话、Fork 和侧聊放在同一张可缩放的画布上。双击会话回到 Codex 继续工作，单击桌面奶蛙回到画布，在原来的缩放比例下找到当前节点。
 
-**[下载 Windows x64 版 · v0.3.0 ZIP](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.3.0/CodexTree-v0.3.0-windows-x64.zip)**　·　[所有版本](https://github.com/jiangchu258-design/CodexTree/releases)　·　[操作手册](docs/guide.md)　·　[常见问题](#常见问题)
+**[下载 Windows x64 版 · v0.4.0 ZIP](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.4.0/CodexTree-v0.4.0-windows-x64.zip)**　·　[所有版本](https://github.com/jiangchu258-design/CodexTree/releases)　·　[操作手册](docs/guide.md)　·　[常见问题](#常见问题)
 
-![模拟项目中的会话分支、待办图钉和运行状态](docs/canvas.png)
+**v0.4.0 新增**　[直接编辑今日待办](#今日待办与工作区) · [调整工作区大小](#今日待办与工作区) · [更新说明](https://github.com/jiangchu258-design/CodexTree/releases/tag/v0.4.0)
+
+![左侧工作区显示今日待办、优先级和原会话标题，右侧为可缩放的会话画布](docs/workspace.png)
 
 > CodexTree 是非官方的 Windows 桌面辅助工具，独立于 Codex 运行。聊天、编辑、文件操作和审批都留在原生客户端。无需额外的 API Key，无需修改 Codex 安装包。本文截图使用模拟数据。
 
@@ -21,7 +23,7 @@
 
 ### 2. 下载并解压
 
-1. 下载 [CodexTree-v0.3.0-windows-x64.zip](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.3.0/CodexTree-v0.3.0-windows-x64.zip)。在版本页手动下载时，选择带 `windows-x64` 的附件。GitHub 自动生成的 `Source code` 需要自行编译。
+1. 下载 [CodexTree-v0.4.0-windows-x64.zip](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.4.0/CodexTree-v0.4.0-windows-x64.zip)。在版本页手动下载时，选择带 `windows-x64` 的附件。GitHub 自动生成的 `Source code` 需要自行编译。
 2. 将 ZIP **完整解压**到当前用户可写的固定目录，例如 `%LOCALAPPDATA%\CodexTree`。保留子目录和同级文件，避免在压缩包中直接双击程序。
 3. 双击 `CodexTree.exe` 试用。若看到窄列表，点击右上角的「画布」。若只看到奶蛙，请先打开 Codex，再单击奶蛙。
 4. 需要开始菜单入口和登录自启动时，在解压目录里运行一次 `Install.cmd`。快捷方式指向这里，安装后请保留该目录。
@@ -29,17 +31,34 @@
 <details>
 <summary>可选 · 校验下载文件的 SHA-256</summary>
 
-在下载目录打开 PowerShell，执行以下命令，输出应与[同版本校验文件](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.3.0/CodexTree-v0.3.0-windows-x64.zip.sha256)中的哈希值一致，忽略大小写。若不一致，请先停止运行并检查下载的版本和文件。
+在下载目录打开 PowerShell，执行以下命令，输出应与[同版本校验文件](https://github.com/jiangchu258-design/CodexTree/releases/download/v0.4.0/CodexTree-v0.4.0-windows-x64.zip.sha256)中的哈希值一致，忽略大小写。若不一致，请先停止运行并检查下载的版本和文件。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.3.0-windows-x64.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.4.0-windows-x64.zip'
 ```
 
 </details>
 
 ### 3. 找到第一条会话
 
-按 **Ctrl+0** 查看全部项目，通过「项目导航」聚焦一个项目。展开项目后，双击任意主会话。画布会收起，Codex 会打开对应会话并尝试滚动到最新消息。完成工作后，单击奶蛙即可返回。能唯一识别当前会话时，工具会展开它的上级并居中显示。
+按 **Ctrl+0** 查看全部项目，通过「项目导航」聚焦一个项目。展开项目后，双击任意主会话。画布会收起，Codex 会打开对应会话，沿用客户端保留的阅读位置。完成工作后，单击奶蛙即可返回。能唯一识别当前会话时，工具会展开它的上级并居中显示。
+
+## 今日待办与工作区
+
+**第一次添加**　右键会话 →「加入今日待办…」，填写任务、选择优先级并保存。也可以在「···」菜单选择「新增今日待办…」，创建一条暂时不关联会话的任务。已有清单时，点标题旁的「＋」即可继续添加。
+
+例如，给会话「登录故障排查」添加一条 P0 待办「修复登录异常」。上方清单显示任务内容，工作区保留「登录故障排查」和项目名。双击带对话图标的待办即可打开对应会话。
+
+| 想做什么 | 操作和结果 |
+| --- | --- |
+| 修改任务或更换会话 | 右键清单条目 →「编辑待办与关联…」，按项目或会话名搜索。保存后工作区随之更新，Codex 原会话名称保留 |
+| 判断优先级 | P0 珊瑚红最深，P1 杏橙次之，P2 奶油色最浅。工作区中运行和等待状态优先使用绿、黄底色，仍显示优先级标签 |
+| 完成或撤销 | 点击条目左侧方框，完成后保留勾和删除线。再点一次撤销。完成待办不会停止运行中的对话或清除未读 |
+| 调整顺序 | 拖动待办正文，今日清单和工作区同步调整。只影响当天的显示顺序，优先级和颜色不变 |
+| 调整清单高度 | 上下拖动清单底部横条，松手后按整行对齐。双击恢复默认，最多显示三行 |
+| 调整工作区宽度 | 左右拖动工作区右侧分隔线。双击恢复自动宽度。清单高度和工作区宽度分别保存，重启后保留 |
+
+**勾选后还在待办栏？** 同一会话可能关联多条任务，也可能单独设过图钉。勾选只完成这一条。要完成独立图钉，右键原会话或项目 →「完成图钉待办」，误点可选「撤销图钉完成」。[查看清单格式和备份方式](docs/guide.md#可选待办清单)。
 
 ## 工作区与奶蛙提醒
 
@@ -47,7 +66,6 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.3.0-windows-x64.zip'
 
 - **快速查找**　在工具窗口按 `Ctrl+F` 搜索项目名、会话标题和侧聊。按 `Enter` 打开选中的会话，`Ctrl+Enter` 在画布定位，`Esc` 关闭搜索。
 - **画布导航**　单击或拖动右下角缩略图可移动视野，缩放比例保持不变。单击标题可以折叠。窗口太小时缩略图会自动隐藏。
-- **调整待办**　拖动待办只改变当天的显示顺序。关联到同一会话的今日清单与工作区同步，次日恢复按新清单的优先级排序。详见[可选待办清单](docs/guide.md#可选待办清单)。
 
 | 运行中 | 等待审批或回复 | 悬停快捷列表 |
 | :---: | :---: | :---: |
@@ -59,6 +77,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.3.0-windows-x64.zip'
 
 ## 画布操作速查
 
+![模拟项目中的会话分支、待办图钉和运行状态](docs/canvas.png)
+
 | 想做什么 | 操作 |
 | --- | --- |
 | 平移和缩放 | 按住右键拖动平移，滚轮围绕指针缩放。点击右下角百分比回到 100% |
@@ -69,7 +89,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.3.0-windows-x64.zip'
 | 找到原始分叉点 | 右键分支会话 →「查看原始分叉点」，查看父子会话最后一轮可识别的共同问答 |
 | 预览对话 | 右键 →「查看对话内容」，按时间顺序每次加载最多 10 轮文本。预览不会主动标为已读 |
 | 创建项目 | 右键画布空白处 →「新建 Codex 项目…」，在原生窗口里填写名称、选择文件夹并确认 |
-| 标记待办 | 右键项目或会话 →「设为待办」。再次右键可取消 |
+| 标记待办 | 右键项目或会话 →「设为待办」。再次右键可选「取消图钉待办」 |
 | 切换主题 | 「···」→「主题颜色」，可选浅色系、纯白或夜间主题 |
 | 收起与退出 | 点减号或按 Alt+F4 收起到奶蛙。右键奶蛙 →「退出会话树」结束运行 |
 | 调整奶蛙 | 左键拖动改变位置，右键设置大小和不透明度。位置、尺寸和透明度自动保存 |
@@ -107,7 +127,9 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\CodexTree-v0.3.0-windows-x64.zip'
 | 归档项目及会话 | 按原生项目归属逐条归档会话，成功后在会话树隐藏项目。原生项目及磁盘文件保留 |
 | 重新显示已归档项目 | 恢复项目在画布里的显示。已归档的会话需单独恢复 |
 
-**归档前请核对清单。** 例如，画布中把「文档」项目拖到「开发」项目下面，归档「开发」时，「文档」项目的独立会话不会因此被归档。工具会要求两次确认，检测到运行中的会话时会阻止操作。Codex 可能同时归档会话启动的子代理。中途失败会停止，已经完成的归档不会自动回滚。
+**单条会话被占用时**，工具会沿用你在画布上的归档确认，核对目标后尝试通过 Codex 原生侧栏的「归档聊天」按钮操作。重名、仍在运行或无法核对时会停止。若结果不明确，请先在 Codex 中核对，避免重复提交。
+
+**归档项目前请核对清单。** 例如，画布中把「文档」项目拖到「开发」项目下面，归档「开发」时，「文档」项目的独立会话不会因此被归档。工具会要求两次确认，检测到运行中的会话时会阻止操作。Codex 可能同时归档会话启动的子代理。中途失败会停止，已经完成的归档不会自动回滚。
 
 找回项目时，选择「项目导航」→「已归档项目」→「重新显示」。再按 **Ctrl+L** 包含已归档会话，右键目标会话选择「恢复会话」。恢复画布备份无法撤销原生操作。
 
@@ -145,7 +167,7 @@ py -3 -c "import sys; print(sys.version); print(sys.executable)"
 
 - 工具通过本机标准输入输出与 Codex App Server 通信，使用 `codex://threads/<id>` 打开会话。项目创建、移除和部分侧聊操作依赖 Windows UI Automation。请保持原生侧栏可用。
 - 项目元数据、侧聊关系、已读回执和会话日志以只读方式访问。列表约每 5 秒刷新一次。平移和缩放只重绘画布，不会为每次鼠标移动请求聊天内容。
-- 优先读取本机 App Server 的任务状态。状态不可用时，从本地会话日志回查最近的任务事件，随后增量读取。画布收起时仍会检测任务状态，刷新频率降低。日志连续 1 小时没有更新时清除推断的运行标记。日志缺失或长时间静默可能导致误判。
+- 优先读取本机 App Server 的任务状态。状态不可用时，从本地会话日志回查最近的任务事件，随后增量读取。画布收起时仍会检测任务状态，刷新频率降低。系统文件时间可能滞后，工具会结合日志事件时间和本地最新轮次的状态判断。轮次索引仅以只读方式查询状态、开始和结束时间。没有可用的索引时仍会读取日志。日志缺失或长时间静默可能导致误判。
 - 会话日志由 Codex 管理。结束任务或退出 CodexTree 不会清理这些文件。请勿在反馈问题时附上真实会话日志、个人布局、待办文件或包含工作信息的截图。
 
 在「··· → 本机兼容性检查」可以查看本机 App Server 版本和连接状态。程序不会连接 GitHub 检查更新。
@@ -154,8 +176,8 @@ py -3 -c "import sys; print(sys.version); print(sys.executable)"
 
 | 目的 | 步骤 |
 | --- | --- |
-| 升级 | 右键奶蛙退出，备份 `state.json`、`layout-backups` 目录和可选的 `daily-plan.txt`，再将新版完整解压到原目录。换目录后需重新创建快捷方式 |
-| 恢复布局 | 运行 `Restore.cmd`，用 `state.json.bak` 恢复布局。恢复前的状态保存在 `state.json.before-restore` |
+| 升级 | 右键奶蛙退出，备份 `state.json`、`layout-backups` 目录和已有的 `daily-plan.txt`、`daily-plan.txt.bak`，再将新版完整解压到原目录。换目录后需重新创建快捷方式 |
+| 恢复布局 | 运行 `Restore.cmd`，用 `state.json.bak` 恢复布局、图钉和完成状态。清单正文需另行恢复。恢复前的状态保存在 `state.json.before-restore` |
 | 卸载 | 在原目录运行 `Uninstall.cmd`，退出工具并移除本用户的相关快捷方式。保留程序和个人文件，确认备份后可自行移除解压目录 |
 
 ## 从源码构建
@@ -165,7 +187,11 @@ py -3 -c "import sys; print(sys.version); print(sys.executable)"
 ```powershell
 .\build.ps1                # 编译桌面程序
 python -B tests/smoke.py   # 用模拟数据验证长任务识别和侧聊定位
-python -B tests/pulse.py   # 用模拟数据验证等待、完成和中断状态
+python -B tests/pulse.py   # 验证等待、完成和中断状态
+python -B tests/status.py  # 检查状态切换和日志回退
+python -B tests/concurrent_status.py  # 检查并发会话和重复提醒
+python -B tests/archive_guard.py      # 检查归档保护条件
+python -B tests/ui.py      # 编译并运行模拟界面测试，需先运行 build.ps1
 .\CodexTree.exe            # 在本机运行
 .\package.ps1              # 生成 Windows ZIP 和 SHA-256 校验文件
 ```

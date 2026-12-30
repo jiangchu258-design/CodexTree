@@ -14,6 +14,9 @@ partial class Dock {
         Guid id;int i=line.IndexOf('\t');
         if(i>=0&&Guid.TryParse(line.Substring(i+1),out id))return id.ToString("D");
         // A non-linked line has no conversation ID. Do not store checklist text in state.
+        return Fingerprint(line);
+    }
+    static string Fingerprint(string line){
         using(var h=System.Security.Cryptography.SHA256.Create())
             return "plan:"+Convert.ToBase64String(h.ComputeHash(System.Text.Encoding.UTF8.GetBytes(line)));
     }
@@ -24,6 +27,7 @@ partial class Dock {
             if(!string.IsNullOrEmpty(key)&&!dayRanks.ContainsKey(key))dayRanks[key]=dayRanks.Count;
         if(planSource!=null)
             planLines=dayRanks.Count==0?planSource:planSource.Take(1).Concat(planSource.Skip(1).OrderBy(x=>DayRank(PlanKey(x)))).ToArray();
+        IndexDailyCompletion();
         RefreshWork();Invalidate();
     }
     void ResetDay(){
@@ -127,7 +131,7 @@ partial class Dock {
             foreach(var n in nodes){
                 float x=area.X+(n.box.X-graph.X)*z,y=area.Y+(n.box.Y-graph.Y)*z;
                 if(n.parent!=null)g.DrawLine(pen,area.X+(n.parent.box.Right-graph.X)*z,area.Y+(n.parent.mid-graph.Y)*z,x,y+n.box.Height*z/2);
-                g.FillRectangle(Running(n.data)?liveBrush:n.data.header||n.data.id==current?projectBrush:normalBrush,x,y,Math.Max(2,n.box.Width*z),Math.Max(2,n.box.Height*z));
+                g.FillRectangle(WorkRunning(n.data)?liveBrush:n.data.header||n.data.id==current?projectBrush:normalBrush,x,y,Math.Max(2,n.box.Width*z),Math.Max(2,n.box.Height*z));
             }
         }
         float w=MapBody.Width*z/cam.zoom,h=MapBody.Height*z/cam.zoom;

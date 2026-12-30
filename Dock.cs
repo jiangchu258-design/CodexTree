@@ -37,6 +37,8 @@ class Response {
     public string focusToken{get;set;} public string target{get;set;}
     public string sideToken{get;set;} public string selectedSide{get;set;}
     public Entry[] sides{get;set;}
+    public string desktopArchive{get;set;}
+    public string archiveToken{get;set;}
     public string openToken{get;set;}
     public Dictionary<string,string> sideParents{get;set;}
     public string[] sideUnread{get;set;}
@@ -51,6 +53,10 @@ class Response {
     public string point{get;set;} public int turn{get;set;} public string q{get;set;} public string a{get;set;}
 }
 class Settings {
+    public int planVisibleRows{get;set;}
+    public int workspaceWidth{get;set;}
+    public string[] finishedDaily{get;set;}
+    public string[] finishedPins{get;set;}
     public string orderDay{get;set;}
     public string[] dayOrder{get;set;}
     public bool miniFolded{get;set;}
@@ -320,6 +326,7 @@ partial class Dock : Form {
     }
     void Stop(){
         canvasOpenToken=null;
+        if(archiveToken!=null){archiveToken=archiveId=null;pending=false;feedback="归档连接中断，请在 Codex 核对";expires=DateTime.UtcNow.AddSeconds(10);}
         if(batchToken!=null){batchToken=batchProject=null;pending=false;feedback="归档连接中断，请在 Codex 核对";expires=DateTime.UtcNow.AddSeconds(10);}
         waiting.Clear();starts.Clear();sideTitles.Clear();recentDone.Clear();
         if(frog!=null&&!frog.IsDisposed)frog.SetTasks(0,0,false);
@@ -367,7 +374,11 @@ partial class Dock : Form {
             if(m.openToken!=canvasOpenToken)return;
             canvasOpenToken=null;
             if(m.error!=null){status=m.error;if(cfg.slim&&frog!=null)tips.Show(status,frog,0,-34,3500);Invalidate();return;}
-            if(MapVisible||cfg.slim){if(MapVisible)Slim();BringHost(host);OpenLatest(m);}
+            // Main conversations keep Codex's native reading position. Only an explicit side chat seeks a quote.
+            if(MapVisible||cfg.slim){
+                if(MapVisible)Slim();else pairRun++;
+                BringHost(host);
+            }
             return;
         }
         if(m.unread!=null){
@@ -384,6 +395,7 @@ partial class Dock : Form {
             ApplyPulse(m);return;
         }
         if(m.batch!=null){ArchiveResponse(m);return;}
+        if(m.desktopArchive!=null){DesktopArchive(m);return;}
         if(m.notice!=null){FinishChange(m.notice,m.failed);return;}
         if(m.point!=null){
             if(m.point!=point)return;
@@ -526,7 +538,7 @@ partial class Dock : Form {
                         if(unreadMarks.ContainsKey(t.id))UnreadDot(g,w-14,y+8,4.5f,1.4f);
                         continue;
                     }
-                    bool live=Running(t);
+                    bool live=WorkRunning(t);
                     if(live||todo||sel||hover==i)Box(g,live?runFace:todo?tint:sel?pale:soft,7,y+2,w-16,row-4,13);
                     if(live&&todo)Box(g,C("DD8A47"),10,y+15,6,9,3);
                     if(t.up!=null){
@@ -569,6 +581,8 @@ partial class Dock : Form {
     }
     int Index(int y){return (point!=""||y<top||y>=Height-bottom)?-1:(y-top+offset)/row;}
     protected override void OnMouseMove(MouseEventArgs e){
+        if(resizingWork){MoveWorkGrip(e.X);return;}
+        if(resizingPlan){MovePlanGrip(e.Y);return;}
         if(miniHeld){MiniPan(e.Location);return;}
         if(MoveTask(e.Location))return;
         if(windowHeld){MoveWindowTo(PointToScreen(e.Location));return;}
@@ -579,7 +593,7 @@ partial class Dock : Form {
             if(tooltip!=moveHint){tooltip=moveHint;tips.SetToolTip(this,moveHint);}
             return;
         }
-        if(MapVisible){if(!mapHeld&&(HoverSides(e)||PlanMouse(e,false)||HoverWork(e)||MiniHover(e.Location)))return;MoveMap(e);return;}
+        if(MapVisible){if(!mapHeld&&(HoverSides(e)||WorkGrip(e,false)||PlanMouse(e,false)||HoverWork(e)||MiniHover(e.Location)))return;MoveMap(e);return;}
         if(grab>=0){offset=(e.Y-grab-top)*MaxOffset/Math.Max(1,ListHeight-Thumb().Height);Clamp();Changed();return;}
         int i=Index(e.Y);if(hover!=i){hover=i;Invalidate();}
         string hint="";
@@ -596,7 +610,7 @@ partial class Dock : Form {
     }
     protected override void OnMouseLeave(EventArgs e){hover=-1;mapHover=null;Invalidate();}
     protected override void OnMouseWheel(MouseEventArgs e){
-        if(cfg.slim||point!="")return;
+        if(resizingWork||resizingPlan||cfg.slim||point!="")return;
         focusToken=null;
         if(ScrollSides(e))return;
         CloseSides();
@@ -604,12 +618,16 @@ partial class Dock : Form {
         if(MapVisible){if(MapBody.Contains(e.Location)&&!PlanBounds.Contains(e.Location))ZoomAt(e.Location,(float)Math.Pow(1.15,e.Delta/120.0));return;}
         offset-=e.Delta*row*3/120;Clamp();Changed();
     }
-    protected override void OnMouseUp(MouseEventArgs e){if(miniHeld){miniHeld=false;Capture=false;Changed();return;}if(ReleaseSide(e)||ReleaseTask(e)||ReleaseWork(e))return;if(windowHeld){FinishWindowMove(true);return;}if(grip!=0){EndGrip();return;}if(mapHeld){EndMap(e);return;}ReleaseList(e);grab=-1;Capture=false;}
+    protected override void OnMouseUp(MouseEventArgs e){
+        if(resizingWork){if(e.Button==MouseButtons.Left){MoveWorkGrip(e.X);EndWorkGrip();}return;}
+        if(resizingPlan){if(e.Button==MouseButtons.Left){MovePlanGrip(e.Y);EndPlanGrip();}return;}
+        if(miniHeld){miniHeld=false;Capture=false;Changed();return;}if(ReleaseDailyCheck(e)||ReleaseSide(e)||ReleaseTask(e)||ReleaseWork(e))return;if(windowHeld){FinishWindowMove(true);return;}if(grip!=0){EndGrip();return;}if(mapHeld){EndMap(e);return;}ReleaseList(e);grab=-1;Capture=false;}
     void ToggleArchive(){ClosePoint();cfg.archive=!cfg.archive;Send("archive "+(cfg.archive?"1":"0"));Changed();}
     void MenuAt(Point location,Entry entry=null){
         var m=menus.Prepare();m.Font=normal;
         if(entry!=null){TodoOption(m,entry);ReadOption(m,entry);BranchOption(m,entry);if(entry.header)ManageProjectOptions(m,entry);}
         if(MapVisible)CreateOption(m);
+        if(entry==null)m.Items.Add("新增今日待办…",null,(s,e)=>EditPlan(null));
         RestoreProjectsOption(m);
         m.Items.Add(cfg.slim?"展开会话树":"收起会话树",null,(a,b)=>Slim());
         m.Items.Add(cfg.canvas?"切换到列表":"打开节点画布",null,(a,b)=>SwitchMode());
@@ -639,11 +657,12 @@ partial class Dock : Form {
         m.Show(this,location);
     }
     protected override void OnMouseDown(MouseEventArgs e){
-        quickPair=false;focusToken=canvasOpenToken=null;
+        if(resizingWork||resizingPlan)return;
+        checkPress=null;quickPair=false;focusToken=canvasOpenToken=null;
         listPress=null;ArmConversation(e);
         if(PressSide(e))return;
         CloseSides();
-        if(MapVisible&&(PlanMouse(e,true)||PressWork(e)||MiniPress(e)))return;
+        if(MapVisible&&(WorkGrip(e,true)||PlanMouse(e,true)||PressWork(e)||MiniPress(e)))return;
         if(BeginGrip(e)||BeginWindowMove(e))return;
         if(e.Button==MouseButtons.Right){
             if(MapVisible&&cam!=null&&MapBody.Contains(e.Location))BeginMap(e);

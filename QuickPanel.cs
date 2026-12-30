@@ -20,8 +20,12 @@ partial class Dock {
             if(t.archived&&(!cfg.archive||mini))continue;
             if(mini&&!pinned&&!activeThreads.Contains(t.id)&&!recentDone.ContainsKey(t.id)&&!unreadThreads.Contains(t.id))continue;
             string project;workProjects.TryGetValue(t.project??"",out project);
-            found.Add(new QuickHit{id=t.id,name=t.name,live=activeThreads.Contains(t.id),unread=unreadThreads.Contains(t.id),
-                detail=(t.archived?"归档 · ":pinned?"待办 · ":"会话 · ")+project});
+            string title=mini?PlanTitle(t):t.name;
+            string detail=(t.archived?"归档 · ":pinned?"待办 · ":"会话 · ")+project;
+            if(mini&&title!=t.name)detail=t.name+" · "+project;
+            if(!Running(t)&&parentsRunning.Contains(t.id))detail=TaskLabel(t.id,true)+" · "+detail;
+            found.Add(new QuickHit{id=t.id,name=title,live=activeThreads.Contains(t.id),unread=unreadThreads.Contains(t.id),
+                detail=detail});
         }
         foreach(var pair in sideParents){
             Entry parent;string title;
@@ -35,7 +39,8 @@ partial class Dock {
             h.wait=waiting.ContainsKey(h.id);h.done=!h.live&&recentDone.ContainsKey(h.id);
         }
         if(mini)return found.OrderByDescending(h=>h.wait).ThenByDescending(h=>h.live).ThenByDescending(h=>h.done)
-            .ThenByDescending(h=>h.unread).ThenByDescending(h=>h.done?recentDone[h.id]:DateTime.MinValue);
+            .ThenByDescending(h=>h.unread).ThenByDescending(h=>h.done?recentDone[h.id]:DateTime.MinValue)
+            .ThenBy(h=>planOrder.ContainsKey(h.id)?planOrder[h.id]:int.MaxValue);
         return found.Where(h=>h.name.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0||h.detail.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0)
             .OrderByDescending(h=>h.name.StartsWith(query,StringComparison.OrdinalIgnoreCase));
     }

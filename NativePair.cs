@@ -35,24 +35,6 @@ partial class Dock {
             }));}catch(InvalidOperationException){}
         });
     }
-    void OpenLatest(Response m){
-        // Only a confirmed main-chat launch gets here. A side click uses OpenPair.
-        Entry t;
-        if(string.IsNullOrEmpty(m.target)||string.IsNullOrWhiteSpace(m.mainTitle)||
-           !byId.TryGetValue(m.target,out t)||t.title!=m.mainTitle||
-           entries.Count(e=>e.title==m.mainTitle)!=1)return;
-        var w=host;int seq=pairRun;
-        ThreadPool.QueueUserWorkItem(delegate {
-            try{
-                var nav=new PairNavigator(w,m,()=>seq==pairRun&&host==w&&cfg.slim);
-                nav.Latest();
-            }catch(OperationCanceledException){}
-            catch(ElementNotAvailableException){}
-            catch(InvalidOperationException){}
-            catch(ArgumentException){}
-            catch(System.Runtime.InteropServices.COMException){}
-        });
-    }
     sealed class PairNavigator {
         readonly IntPtr window;
         readonly Response data;
@@ -224,29 +206,6 @@ partial class Dock {
                 if(a==null||a.Current.Name.Trim()!=data.mainTitle||Find(a,CT.ToolBar)==null)return false;
                 doc=a;return MainGroup()!=null;
             },5500);
-        }
-        public void Latest(){
-            if(!WaitForMain())return;
-            Thread.Sleep(350);
-            // Codex can restore the previous quote on mount. Target the main
-            // transcript only, never send global End keys to a focused editor.
-            int settled=0;bool invoked=false;
-            Until(()=>{
-                Guard();
-                var main=MainGroup();
-                var scroll=Pattern<ScrollPattern>(main,ScrollPattern.Pattern);
-                if(scroll==null)return false;
-                if(!scroll.Current.VerticallyScrollable||scroll.Current.VerticalScrollPercent>=99.99)
-                    return ++settled>=3;
-                settled=0;
-                var down=invoked?null:main.FindFirst(TreeScope.Descendants,new OrCondition(
-                    Filter(CT.Button,"滚动到底部"),Filter(CT.Button,"Scroll to bottom")));
-                Guard();
-                if(!Click(down))scroll.SetScrollPercent(ScrollPattern.NoScroll,100);
-                invoked=true;
-                Thread.Sleep(240);
-                return false;
-            },2200);
         }
         public string Open(){
             if(!WaitForMain())return "未能确认主会话，请在 Codex 核对";

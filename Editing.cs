@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using System.Windows.Automation;
 using System.Linq;
 using System.Drawing;
 using System.Windows.Forms;
@@ -74,13 +75,19 @@ partial class Dock {
     string feedback="";
     DateTime expires;
     void SendChange(string action,Entry t,string value,string expected,string expectedRevision=null){
-        if(pending||worker==null||worker.HasExited)return;
-        var payload=new {action=action,id=t.id,value=value,expectedName=expected,fromProject=t.project,expectedRevision=expectedRevision};
+        if(pending)return;
+        if(worker==null||worker.HasExited){FinishChange("本机连接已断开，请稍后重试。",true);return;}
+        if(action=="archive"){
+            if(WorkRunning(t)){FinishChange("会话或侧聊仍在运行，请结束后再归档。",true);return;}
+            archiveToken=Guid.NewGuid().ToString("N");archiveId=t.id;expected=t.title;
+        }
+        var payload=new {action=action,id=t.id,value=value,expectedName=expected,fromProject=t.project,expectedRevision=expectedRevision,archiveToken=action=="archive"?archiveToken:null};
         pending=true;feedback="正在提交至 Codex…";expires=DateTime.UtcNow.AddSeconds(70);
         Send("change "+Convert.ToBase64String(Encoding.UTF8.GetBytes(json.Serialize(payload))));
         Invalidate();
     }
     void FinishChange(string notice,bool failed){
+        archiveToken=archiveId=null;
         pending=false;feedback=notice;expires=DateTime.UtcNow.AddSeconds(failed?9:4);
         Invalidate();
         if(failed)MessageBox.Show(this,notice,"CodexTree",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -151,11 +158,14 @@ partial class Dock {
     readonly MenuHost menus=new MenuHost();
     void TodoOption(ContextMenuStrip menu,Entry entry){
         string id=entry.id;
-        menu.Items.Add(todos.Contains(id)?"取消待办":"设为待办",null,(s,e)=>{
-            if(!todos.Remove(id))todos.Add(id);
-            RefreshWork();
-            Save();Invalidate();
-        });
+        TaskOptions(menu,entry);
+        DailyOption(menu,entry);
+        if(cfg.finishedPins==null||!cfg.finishedPins.Contains(id)){
+            menu.Items.Add(todos.Contains(id)?"取消图钉待办":"设为待办",null,(s,e)=>{
+                if(!todos.Remove(id))todos.Add(id);
+                RefreshTasks();
+            });
+        }
         menu.Items.Add(new ToolStripSeparator());
     }
     void BranchOption(ContextMenuStrip menu,Entry t){
@@ -219,10 +229,132 @@ partial class Dock {
             destinations.Enabled=!pending&&destinations.DropDownItems.Count>0;m.Items.Add(destinations);
             string verb=t.archived?"恢复会话":"归档会话";
             m.Items.Add(verb+"…",null,(s,e)=>{
-                string msg=t.archived?"恢复到 Codex 未归档列表？":"确认在 Codex 归档这条会话？\n请先确认任务已结束。Codex 也可能归档由它启动的子代理会话。";
+                string msg=t.archived?"恢复到 Codex 未归档列表？":"确认在 Codex 归档这条会话？\n请先确认任务已结束。Codex 也可能归档由它启动的子代理会话。\n若会话被占用，核对后会通过原生侧栏归档。";
                 if(Confirm(verb,"「"+t.name+"」\n\n"+msg))SendChange(t.archived?"restore":"archive",t,"","");
             }).Enabled=!pending;
         }
         m.Show(this,location);
+    }
+
+    string archiveToken,archiveId;
+    void DesktopArchive(Response m){
+        if(!pending||archiveToken==null||m.archiveToken!=archiveToken||m.desktopArchive!=archiveId)return;
+        archiveToken=archiveId=null; // Consume the confirmed request once, including rejected matches.
+        Entry t;
+        if(host==IntPtr.Zero||openingProject||DateTime.UtcNow>=expires||string.IsNullOrWhiteSpace(m.mainTitle)
+            ||!byId.TryGetValue(m.desktopArchive,out t)||t.archived||t.title!=m.mainTitle||WorkRunning(t)
+            ||allThreads.Count(x=>x.name==m.mainTitle||x.title==m.mainTitle)!=1){
+            FinishChange("会话已变化、正在运行或存在重名，已停止归档。请刷新核对。",true);return;
+        }
+        var fg=GetForegroundWindow();int pid;GetWindowThreadProcessId(fg,out pid);
+        if(fg!=host&&pid!=ourPid){
+            FinishChange("Codex 已切到后台，未执行原生归档。请回到画布后重试。",true);return;
+        }
+        IntPtr window=host;
+        openingProject=true;TopMost=false;inFront=false;Hide();BringHost(window);
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate{
+            bool submitted=false;
+            string problem="无法核实原生归档结果，请在 Codex 中核对。";
+            try{
+                System.Threading.Thread.Sleep(180);
+                submitted=InvokeArchive(window,m.mainTitle,true,out problem);
+                if(submitted){
+                    // Leave any native confirmation to the user. Never click a generic OK button.
+                    System.Threading.Thread.Sleep(500);
+                    for(int i=0;i<80&&GetForegroundWindow()==window;i++){
+                        var root=AutomationElement.FromHandle(window);
+                        if(NamedControl(root,ControlType.Button,"取消","Cancel","关闭对话框","Close dialog")==null)break;
+                        System.Threading.Thread.Sleep(400);
+                    }
+                }
+            }catch(Exception){problem="Codex 侧栏控件已变化，请先核对归档结果。未重复提交。";}
+            if(IsDisposed||!IsHandleCreated)return;
+            try{BeginInvoke(new Action(()=>{
+                openingProject=false;
+                if(submitted&&worker!=null&&!worker.HasExited){
+                    feedback="正在核对 Codex 归档结果…";
+                    Send("verify-archive "+m.desktopArchive);
+                }else{
+                    FinishChange(problem,true);
+                }
+                Follow();
+            }));}catch(InvalidOperationException){}
+        });
+    }
+
+    // Pinned chats are direct list items. Project chats have a draggable Group in between.
+    // Do not search arbitrary ancestors: another list can contain a button with the same title.
+    static bool IsArchiveRow(AutomationElement row,TreeWalker walk){
+        if(!(" "+row.Current.ClassName+" ").Contains(" sidebar-item "))return false;
+        var item=walk.GetParent(row);
+        if(item!=null&&item.Current.ControlType==ControlType.Group){
+            if(!(" "+item.Current.ClassName+" ").Contains(" cursor-grab "))return false;
+            item=walk.GetParent(item);
+        }
+        if(item==null||item.Current.ControlType!=ControlType.ListItem)return false;
+        var list=walk.GetParent(item);
+        return list!=null&&list.Current.ControlType==ControlType.List;
+    }
+    static AutomationElement ArchiveButton(AutomationElement root,string title,out string problem){
+        problem="在 Codex 侧栏没有找到该会话。请展开对应项目，确认能看到这条对话后重试。";
+        if(string.IsNullOrWhiteSpace(title))return null;
+        var button=new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button);
+        var rows=root.FindAll(TreeScope.Descendants,new AndCondition(button,
+            new PropertyCondition(AutomationElement.NameProperty,title)));
+        var walk=TreeWalker.ControlViewWalker;
+        AutomationElement found=null;
+        foreach(AutomationElement row in rows){
+            if(!(" "+row.Current.ClassName+" ").Contains(" sidebar-item "))continue;
+            // A project may have exactly the same name as a chat. Only skip a proven project row.
+            var parent=walk.GetParent(row);
+            if(parent!=null&&parent.Current.ControlType==ControlType.Group&&parent.Current.ClassName=="contents"&&
+               row.FindFirst(TreeScope.Children,new AndCondition(button,new OrCondition(
+                   new PropertyCondition(AutomationElement.NameProperty,title+" 的项目操作"),
+                   new PropertyCondition(AutomationElement.NameProperty,"Project actions for "+title))))!=null)continue;
+            if(found!=null){
+                problem="Codex 侧栏有多条同名记录，已停止归档。请在原生侧栏核对。";
+                return null;
+            }
+            found=row;
+        }
+        if(found==null)return null;
+        problem="该会话在原生侧栏中的布局或按钮状态已变化，未执行归档。";
+        if(!IsArchiveRow(found,walk)||!found.Current.IsEnabled)return null;
+        var buttons=found.FindAll(TreeScope.Children,new AndCondition(button,new OrCondition(
+            new PropertyCondition(AutomationElement.NameProperty,"归档聊天"),
+            new PropertyCondition(AutomationElement.NameProperty,"Archive chat"))));
+        if(buttons.Count!=1||!buttons[0].Current.IsEnabled)return null;
+        return buttons[0];
+    }
+    static bool InvokeArchive(IntPtr window,string name,bool commit,out string problem){
+        var root=AutomationElement.FromHandle(window);
+        var action=ArchiveButton(root,name,out problem);
+        object pattern;
+        if(action==null||!action.TryGetCurrentPattern(InvokePattern.Pattern,out pattern))return false;
+        if(!commit)return true;
+        const string background="Codex 已切到后台，未执行原生归档。";
+        if(GetForegroundWindow()!=window||!IsWindowVisible(window)||IsIconic(window)){
+            problem=background;return false;
+        }
+        if(action.Current.IsOffscreen){
+            problem="归档按钮在可见范围外，请先把会话滚动到 Codex 侧栏的可见位置。";
+            object scroll;
+            if(!action.TryGetCurrentPattern(ScrollItemPattern.Pattern,out scroll))return false;
+            ((ScrollItemPattern)scroll).ScrollIntoView();
+            for(int i=0;i<10&&action.Current.IsOffscreen;i++)System.Threading.Thread.Sleep(80);
+        }
+        // Scroll can recycle a row. Match the exact title and its own archive button again.
+        action=ArchiveButton(root,name,out problem);
+        if(action==null||!action.TryGetCurrentPattern(InvokePattern.Pattern,out pattern)||
+           TreeWalker.ControlViewWalker.GetParent(action).Current.Name!=name)return false;
+        if(action.Current.IsOffscreen){
+            problem="归档按钮仍不可见，请在 Codex 侧栏核对会话位置。";return false;
+        }
+        if(GetForegroundWindow()!=window){problem=background;return false;}
+        // After dispatch even an automation error can mean the row has already disappeared.
+        // In that case only read the result by ID. Never send the command a second time.
+        try{((InvokePattern)pattern).Invoke();}catch(ElementNotAvailableException){}
+        catch(System.Runtime.InteropServices.COMException){}
+        return true;
     }
 }

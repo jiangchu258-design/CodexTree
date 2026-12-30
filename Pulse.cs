@@ -27,7 +27,7 @@ partial class Dock {
         if(starts.TryGetValue(task,out start)&&start>0){
             long seconds=Math.Max(0,DateTimeOffset.UtcNow.ToUnixTimeSeconds()-start);
             string duration=seconds>=3600?(seconds/3600)+"h"+(seconds/60%60)+"m":seconds>=60?(seconds/60)+"m":seconds+"s";
-            label=compact&&!waiting.ContainsKey(task)?duration:label+" "+duration;
+            if(!compact)label+=" "+duration;
         }
         return (side?"侧聊":"")+label;
     }
@@ -62,19 +62,51 @@ partial class Dock {
         }else if(point==""&&!cfg.slim)Invalidate(new Rectangle(1,top,Width-2,ListHeight));
     }
     sealed partial class Frog {
-        int runningCount,waitingCount,step,jump;
+        int runningCount,waitingCount,step;
+        // The 160 ms poll still drives the spinner. Only the short hop needs frame ticks.
+        readonly Timer hopTimer=new Timer{Interval=15};
+        readonly System.Diagnostics.Stopwatch hopClock=new System.Diagnostics.Stopwatch();
+        const int HopDuration=780;
+        void HopTick(object sender,EventArgs e){
+            if(hopClock.ElapsedMilliseconds>=HopDuration){
+                hopTimer.Stop();
+                hopClock.Reset();
+            }
+            if(Visible&&IsHandleCreated)Render();
+        }
+        static float Arc(double t){
+            return (float)(4*t*(1-t));
+        }
+        // Positions are sampled from elapsed time so a busy UI never stretches the hop.
+        // Squash from the feet, then follow two parabolic flights with a softer rebound.
+        static void HopPose(double ms,out float rise,out float squash,out float reserve){
+            rise=squash=0;
+            reserve=1;
+            if(ms<100)squash=.031f*Arc(ms/100);
+            else if(ms<460)rise=.086f*Arc((ms-100)/360);
+            else if(ms<550)squash=.024f*Arc((ms-460)/90);
+            else if(ms<720)rise=.019f*Arc((ms-550)/170);
+            else if(ms<HopDuration)squash=.006f*Arc((ms-720)/60);
+            // Ease back to the full-size silhouette if the last badge disappeared.
+            if(ms>550){
+                double t=Math.Min(1,(ms-550)/(HopDuration-550));
+                reserve=(float)(1-t*t*(3-2*t));
+            }
+        }
         public bool CanPreview {get{return Visible&&!held&&!optionsOpen;}}
         bool optionsOpen;
         public void SetTasks(int run,int wait,bool done){
             if(!done&&run==runningCount&&wait==waitingCount)return;
             runningCount=run;waitingCount=wait;
-            if(done)jump=8;
+            if(done&&!hopClock.IsRunning&&Visible&&IsHandleCreated){
+                hopClock.Restart();
+                hopTimer.Start();
+            }
             if(Visible&&IsHandleCreated)Render();
         }
         public void Step(){
             if(!Visible||!IsHandleCreated||held)return;
-            if(jump==0&&(waitingCount>0||runningCount==0))return;
-            if(jump>0)jump--;
+            if(waitingCount>0||runningCount==0)return;
             step=(step+1)%Spokes;
             Render();
         }

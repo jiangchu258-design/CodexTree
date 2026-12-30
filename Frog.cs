@@ -57,10 +57,11 @@ partial class Dock {
             Size=new Size(prefs.frogSize,prefs.frogSize);
             var a=Screen.PrimaryScreen.WorkingArea;
             Location=Bounded(new Point(prefs.frogX??(a.Right-Width-24),prefs.frogY??(a.Bottom-Height-56)));
+            hopTimer.Tick+=HopTick;
             Shown+=(s,e)=>Render();
         }
         protected override void Dispose(bool disposing){
-            if(disposing){options.Dispose();if(picture!=null)picture.Dispose();}
+            if(disposing){hopTimer.Dispose();options.Dispose();if(picture!=null)picture.Dispose();}
             base.Dispose(disposing);
         }
         public void Raise(){
@@ -110,9 +111,13 @@ partial class Dock {
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 // Reserve space above the eyes inside the existing window, including at 40 px.
-                float inset=UnreadCount==0&&runningCount==0&&waitingCount==0&&jump==0?0:Math.Max(6f,Width*.095f);
-                g.TranslateTransform(0,inset-(jump==0?0:(float)Math.Abs(Math.Sin(jump*Math.PI/4))*Width*.085f));
-                g.ScaleTransform((Width-inset)/400f,(Height-inset)/410f);
+                float rise=0,squash=0,reserve=0;
+                if(hopClock.IsRunning)HopPose(hopClock.Elapsed.TotalMilliseconds,out rise,out squash,out reserve);
+                if(UnreadCount>0||runningCount>0||waitingCount>0)reserve=1;
+                float inset=reserve*Math.Max(6f,Width*.095f);
+                float press=Height*squash;
+                g.TranslateTransform(0,inset+press-Height*rise);
+                g.ScaleTransform((Width-inset)/400f,(Height-inset-press)/410f);
                 g.TranslateTransform(-34,-39);
                 path.AddBeziers(new Point[]{
                     new Point(244,47),new Point(332,47),new Point(379,120),new Point(408,198),

@@ -12,7 +12,7 @@ partial class Dock {
     const int WorkHead=48, WorkSection=33, WorkRow=61;
     readonly List<Entry> workRows=new List<Entry>();
     readonly Dictionary<string,string> workProjects=new Dictionary<string,string>();
-    int workLive,workTodos,workUnread,workScroll,workWait;
+    int workLive,workTodos,workUnread,workScroll,workWait,runningTodos;
     int WorkUnreadStart {get{return workRows.Count-workUnread;}}
     bool WorkHasUnread(Entry t){return unreadThreads.Contains(t.id)||parentsWithUnread.Contains(t.id);}
     bool WorkUnreadOnly(Entry t){
@@ -28,7 +28,49 @@ partial class Dock {
         return WorkRunning(t)?int.MaxValue-1:int.MaxValue;
     }
     string workHover,workPress;
-    int WorkWidth {get{return cfg.workCollapsed?42:Math.Max(194,Math.Min(266,Width*29/100));}}
+    // A narrow window may constrain the sidebar without replacing its saved width.
+    const int MinWorkWidth=194,MinMapWidth=224;
+    bool resizingWork;
+    int workDragX,workStartWidth,workPreview;
+    int ClampWorkWidth(int width){
+        return Math.Max(MinWorkWidth,Math.Min(width,Width-2-MinMapWidth));
+    }
+    int WorkWidth {get{
+        if(cfg.workCollapsed)return 42;
+        int preferred=resizingWork?workPreview:cfg.workspaceWidth;
+        return ClampWorkWidth(preferred>0?preferred:Math.Min(266,Width*29/100));
+    }}
+    bool WorkGrip(MouseEventArgs e,bool down){
+        var b=WorkBar;
+        if(cfg.workCollapsed||e.Y<b.Top||e.Y>=b.Bottom||e.X<b.Right-5||e.X>=b.Right+5)return false;
+        if(down&&e.Button!=MouseButtons.Left)return false;
+        Cursor=Cursors.SizeWE;
+        if(!down){
+            const string hint="左右拖动调整工作区宽度 · 双击恢复自动宽度";
+            if(tooltip!=hint){tooltip=hint;tips.SetToolTip(this,hint);}
+            if(workHover!=null){workHover=null;Invalidate(b);}
+            if(mapHover!=null){DirtyCard(mapHover);mapHover=null;}
+        }else{
+            tips.Hide(this);workPress=workHover=null;mapHover=null;
+            if(e.Clicks==2){
+                cfg.workspaceWidth=0;ResizeMap();Changed();Cursor=Cursors.Default;
+            }else{
+                workDragX=e.X;workStartWidth=workPreview=WorkWidth;
+                resizingWork=true;Capture=true;Invalidate();
+            }
+        }
+        return true;
+    }
+    void MoveWorkGrip(int x){
+        int width=ClampWorkWidth(workStartWidth+x-workDragX);
+        if(width==workPreview)return;
+        workPreview=width;ResizeMap();Invalidate();
+    }
+    void EndWorkGrip(){
+        resizingWork=false;
+        if(workPreview!=workStartWidth){cfg.workspaceWidth=workPreview;Changed();}
+        Capture=false;Cursor=Cursors.Default;Invalidate();
+    }
     Rectangle WorkBar {get{return new Rectangle(1,Bar,WorkWidth,Math.Max(1,Height-Bar-Foot));}}
     Rectangle WorkList {
         get{
@@ -79,6 +121,7 @@ partial class Dock {
         // Map only live links. Rebuild on both plan and catalog changes, without changing saved pins.
         planOrder.Clear();
         if(planLines!=null)for(int i=1;i<planLines.Length;i++){
+            if(DailyDone(i))continue;
             var t=PlanThread(planLines[i]);
             if(t!=null&&!planOrder.ContainsKey(t.id))planOrder.Add(t.id,i);
         }
@@ -90,6 +133,8 @@ partial class Dock {
         workTodos=workRows.Count(t=>todos.Contains(t.id)||planOrder.ContainsKey(t.id));
         workWait=workRows.Skip(workTodos).Count(t=>NeedsUser(t.id));
         workLive=workRows.Count(WorkRunning);
+        // A running task stays at its daily priority, even when the task group is folded.
+        runningTodos=workRows.Take(workTodos).Count(t=>WorkRunning(t)&&!NeedsUser(t.id));
         LayoutWorkBands();
     }
     Entry WorkAt(Point p){
@@ -175,6 +220,11 @@ partial class Dock {
                     band.key==WorkFold.Waiting?amberText:band.key==WorkFold.Running?runBadge:(night?C("FFA6B1"):C("AE3249"));
         using(var dot=new SolidBrush(color))g.FillEllipse(dot,17,y+13,7,7);
         LabelAt(g,band.title+"  "+band.count,nodeMeta,color,31,y,b.Width-65,WorkSection);
+        if(band.key==WorkFold.Todos&&runningTodos>0){
+            int left=b.Right-110;
+            Box(g,runFace,left,y+6,68,21,10);
+            LabelAt(g,"运行中 "+runningTodos,nodeMeta,runText,left,y,68,WorkSection,true);
+        }
         int x=b.Right-24,m=y+WorkSection/2;
         using(var pen=new Pen(dim,1.55f)){
             if(band.closed)g.DrawLines(pen,new[]{new Point(x-2,m-4),new Point(x+2,m),new Point(x-2,m+4)});
@@ -186,7 +236,8 @@ partial class Dock {
         var b=WorkBar;
         if(!g.IsVisible(b))return;
         using(var bg=new SolidBrush(surface))g.FillRectangle(bg,b);
-        using(var p=new Pen(border))g.DrawLine(p,b.Right-1,b.Top,b.Right-1,b.Bottom-1);
+        using(var p=new Pen(resizingWork?green:border))g.DrawLine(p,b.Right-1,b.Top,b.Right-1,b.Bottom-1);
+        if(!cfg.workCollapsed)Box(g,resizingWork?green:Blend(dim,surface,.35),b.Right-4,b.Top+b.Height/2-22,4,44,2);
         int x=b.Right-23,y=b.Top+24;
         Box(g,soft,x-13,y-13,26,26,8);
         using(var p=new Pen(green,1.55f)){
@@ -237,7 +288,10 @@ partial class Dock {
                 bool live=WorkRunning(t),hot=t.id==workHover,pin=todos.Contains(t.id);
                 bool unread=WorkHasUnread(t),inbox=i>=WorkUnreadStart;
                 bool wait=NeedsUser(t.id);
-                var fill=wait?amber:inbox?Blend(surface,unreadColor,hot ? .16 : .085):live?(hot?runHover:runFace):(hot?todoHover:todoFill);
+                int pos;
+                int rank=planOrder.TryGetValue(t.id,out pos)?PlanRank(planLines[pos]):-1;
+                var fill=wait?amber:inbox?Blend(surface,unreadColor,hot ? .16 : .085):
+                    live?(hot?runHover:runFace):rank>=0?PlanFill(rank,hot):(hot?todoHover:todoFill);
                 int w=b.Width-22;
                 if(t.id==current)Box(g,live?runEdge:green,10,top,w,WorkRow-5,12);
                 int pad=t.id==current?2:0;
@@ -250,27 +304,23 @@ partial class Dock {
                 if(t.header)sub="项目 · "+t.children.Count+" 条会话";
                 else{
                     if(!workProjects.TryGetValue(t.project??"",out sub))sub="未归属项目";
-                    if(parentsRunning.Contains(t.id))sub=TaskLabel(t.id)+" · "+sub;
-                    else if(parentsWithUnread.Contains(t.id))sub="侧聊未读 · "+sub;
+                    if(parentsWithUnread.Contains(t.id))sub="侧聊未读 · "+sub;
                     else if(t.sideCount>0)sub="侧聊 "+t.sideCount+" · "+sub;
                 }
-                int pos;
-                if(planOrder.TryGetValue(t.id,out pos)){
-                    int rank=PlanRank(planLines[pos]);
-                    var tone=PlanTone(rank);
-                    Box(g,Blend(surface,tone,night ? .22 : .10),text,top+29,31,19,6);
-                    LabelAt(g,"P"+rank,nodeMeta,tone,text,top+29,31,19,true);
+                if(rank>=0){
+                    PriorityBadge(g,rank,text,top+29,31,19);
                     text+=36;
                 }
-                if(Running(t)&&!parentsRunning.Contains(t.id))sub=TaskLabel(t.id)+" · "+sub;
-                LabelAt(g,sub,nodeMeta,wait?amberText:inbox?dim:live?runText:(night?C("FBD6B2"):C("805135")),text,top+28,b.Right-text-19,22);
+                if(live)sub=TaskLabel(t.id)+" · "+sub;
+                var detailInk=rank>=0?(night?C("FFE7D3"):C("63371F")):(night?C("FBD6B2"):C("805135"));
+                LabelAt(g,sub,nodeMeta,wait?amberText:inbox?dim:live?runText:detailInk,text,top+28,b.Right-text-19,22);
             }
         }
         g.Restore(saved);
         int max=WorkMax;
         if(max>0){
             int h=Math.Max(14,list.Height*list.Height/(list.Height+max));
-            Box(g,cardHover,b.Right-7,list.Top+(list.Height-h)*workScroll/max,3,h,1);
+            Box(g,cardHover,b.Right-9,list.Top+(list.Height-h)*workScroll/max,3,h,1);
         }
     }
 }

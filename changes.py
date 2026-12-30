@@ -1,8 +1,45 @@
 """User-initiated operations. Only project and thread IDs from the loaded catalog are accepted."""
 import base64, json
+from pathlib import Path
+from activity import Activity
 
 class Refused(ValueError):
     pass
+
+class DesktopArchive(Refused):
+    """The first request was definitively refused by the other writer."""
+    def __init__(self,key,title,token):
+        super().__init__('Codex 正在占用会话，需要从原生侧栏归档')
+        self.key,self.title,self.token=key,title,token
+
+def archive_state(api,key):
+    thread=api.call('thread/read',{'threadId':key,'includeTurns':False})['thread']
+    if thread.get('id')!=key:return None
+    parts=Path(thread.get('path') or '').parts
+    if 'archived_sessions' in parts:return True
+    if 'sessions' in parts:return False
+    return None
+
+def check_idle(api,key,thread):
+    if (thread.get('status') or {}).get('type')=='active':
+        raise Refused('会话运行中，请稍后归档')
+    tracker=Activity(api.info['codexHome'])
+    tracker.bind({key:(thread.get('status'),thread.get('path'))})
+    if tracker.busy_for_archive():raise Refused('会话运行中，请稍后归档')
+
+def desktop_target(api,key,row,obj,rows):
+    title=row.get('title','').strip()
+    token=obj.get('archiveToken')
+    if not token or not title or obj.get('expectedName')!=title:
+        raise Refused('会话被占用，无法核对标题。请在 Codex 中归档。')
+    matches=[k for k,r in rows.items() if (r.get('title') or r.get('name') or '').strip()==title]
+    if matches!=[key]:raise Refused('存在同名会话，已停止。请在 Codex 中核对后归档。')
+    current=api.call('thread/read',{'threadId':key,'includeTurns':False})['thread']
+    if (current.get('id')!=key or current.get('ephemeral') or current.get('attachedToThreadId')
+            or (current.get('name') or '').strip()!=title or 'archived_sessions' in Path(current.get('path') or '').parts):
+        raise Refused('会话信息已变化，请刷新后核对。')
+    check_idle(api,key,current)
+    raise DesktopArchive(key,title,token)
 
 def project_ids(snapshot):
     if not snapshot:return {}
@@ -86,12 +123,23 @@ def execute(api,command,rows,snapshot):
         if row['archived']==target:raise Refused('归档状态已变化，请刷新')
         thread=api.call('thread/read',{'threadId':key,'includeTurns':False})['thread']
         if thread['id']!=key:raise Refused('会话已变化，请刷新')
-        if target and (thread.get('status') or {}).get('type')=='active':
-            raise Refused('会话运行中，请稍后归档')
-        api.call('thread/archive' if target else 'thread/unarchive',{'threadId':key})
-        check=api.call('thread/read',{'threadId':key,'includeTurns':False})['thread']
-        path=(check.get('path') or '').replace(chr(92),'/')
-        if path and ('/archived_sessions/' in path)!=target:raise Refused('归档结果待核实，请刷新')
+        if target:
+            if obj.get('expectedName') and (thread.get('name') or '').strip()!=obj['expectedName']:
+                raise Refused('会话名称已变化，请重新确认。')
+            check_idle(api,key,thread)
+        try:
+            api.call('thread/archive' if target else 'thread/unarchive',{'threadId':key})
+        except RuntimeError as exc:
+            msg=str(exc).strip().lower()
+            # Do not retry unknown failures: the server may already have applied the change.
+            if target and msg=='thread '+key.lower()+' already has an active writer':
+                desktop_target(api,key,row,obj,rows)
+            if 'not found' in msg or 'no rollout' in msg or 'os error 2' in msg:
+                raise Refused('Codex 找不到该会话记录，请在原生客户端核对。')
+            if 'access is denied' in msg or 'os error 5)' in msg:
+                raise Refused('Codex 无权访问会话文件，请检查目录权限。')
+            raise Refused('Codex 未确认归档操作，请先在原生客户端核对。未自动重试。')
+        if archive_state(api,key) is not target:raise Refused('归档结果待核实，请刷新')
         return '已归档' if target else '已恢复归档会话'
     if action=='move':
         if row['project']!=obj['fromProject']:raise Refused('归属已变化，请刷新')

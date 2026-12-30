@@ -2,7 +2,7 @@
 from rpc import RPC, compare, open_native, compact
 from activity import Activity, LogChanges
 from project_archive import archive_batch
-from changes import execute, Refused, apply_names, project_labels
+from changes import execute, Refused, DesktopArchive, archive_state, apply_names, project_labels
 import base64, json, queue, sqlite3, sys, threading, time, uuid, re, unicodedata
 from contextlib import closing
 from pathlib import Path
@@ -296,13 +296,14 @@ def main():
                 if time.monotonic()<due:continue
                 cmd='poll'
             if cmd=='stop': return
-            if cmd=='badge-on':
-                badge_only=True
-                # Keep the launcher live with the same incremental tracker.
+            if cmd in ('badge-on','badge-off'):
+                badge_only=cmd=='badge-on'
+                # A view switch needs a complete state even if Windows sent no file notification.
+                # Keep the incremental cursor, so switching cannot replay completion alerts.
+                dirty=True
+                last_active=None
                 check_at=0
-                continue
-            if cmd=='badge-off':
-                badge_only=False
+                if badge_only:continue
                 cmd='projects'
             if cmd.startswith('focus '):
                 token,_,encoded=cmd[6:].partition(' ')
@@ -374,12 +375,29 @@ def main():
                 except Refused as e:send(batch=token,notice=str(e),failed=True)
                 except Exception:send(batch=token,notice='无法核实项目或归档结果，工作树保留项目。请刷新核对。',failed=True)
                 cmd='refresh'
+            if cmd.startswith('verify-archive '):
+                tid=identity(cmd[15:])
+                verified=False
+                try:
+                    if tid and api is not None:
+                        for delay in (0,.25,.5,1):
+                            if delay:time.sleep(delay)
+                            if archive_state(api,tid) is True:
+                                verified=True
+                                break
+                except (RuntimeError,TimeoutError,KeyError,OSError):pass
+                send(notice='已确认 Codex 归档' if verified else '尚未确认归档，请在 Codex 中核对。未重复提交。',failed=not verified)
+                cmd='refresh'
             if cmd.startswith('change '):
                 try:
                     if api is None:raise Refused('连接中，请稍后再试')
                     result=execute(api,cmd[7:],rows,snapshot)
                     send(notice=result)
+                except DesktopArchive as e:
+                    send(desktopArchive=e.key,mainTitle=e.title,archiveToken=e.token)
+                    continue
                 except Refused as e:send(notice=str(e),failed=True)
+                except TimeoutError:send(notice='Codex 响应超时，请在原生客户端核对结果。未自动重试。',failed=True)
                 except Exception:send(notice='未确认操作结果，请在原生客户端核对后再试',failed=True)
                 cmd='refresh'
             if cmd.startswith('archive '): archives=cmd.endswith('1')
@@ -408,6 +426,11 @@ def main():
                     tracker=Activity(home)
                     signal=LogChanges(tracker.root)
                     prior_activity=None
+                updated={key:rows[key]['updated'] for key in activity if key in rows}
+                if tracker.updated!=updated:
+                    tracker.updated=updated
+                    dirty=True
+                    check_at=0
                 if prior_activity!=activity:
                     tracker.bind(activity)
                     prior_activity=activity

@@ -55,7 +55,7 @@ def verify_one(api,snap,key,tid,tracker):
     if path and 'archived_sessions' in Path(path).parts:
         raise Refused('会话归档状态已变化，请刷新后重试')
     tracker.bind({tid:((t.get('status') or {}).get('type'),path)})
-    if tracker.snapshot():
+    if tracker.busy_for_archive():
         raise Refused('该项目有运行中的会话，请等待结束后再归档')
 
 

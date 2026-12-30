@@ -247,7 +247,7 @@ partial class Dock {
     void DrawCard(Graphics g,Node n,bool selected,bool path){
         float x=n.box.Left,y=n.box.Top,w=n.box.Width,h=n.box.Height;
         var t=n.data;bool root=t.header,hot=n==mapHover;
-        bool todo=todos.Contains(t.id),running=Running(t),wait=NeedsUser(t.id);
+        bool todo=todos.Contains(t.id),running=WorkRunning(t),wait=NeedsUser(t.id);
         float radius=root?23:20;
         Color face=wait?amber:running?(hot?runHover:runFace):todo?(hot?todoHover:todoFill):root?projectFace:selected?cardTint:surface;
         Color outline=wait?C("DEAB2C"):running?runEdge:todo&&!selected?todoEdge:root?(hot?green:edge):selected?green:hot?cardHover:cardBorder;
@@ -545,6 +545,8 @@ partial class Dock {
         pickedProject=overProject=null;moving=dropTarget=null;mapHeld=false;pressedId=null;Capture=false;mapHover=null;Cursor=Cursors.Default;
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
+        if(!Capture&&resizingWork)EndWorkGrip();
+        if(!Capture&&resizingPlan)EndPlanGrip();
         if(!Capture&&miniHeld){miniHeld=false;Changed();}
         if(!Capture&&dragKey!=null){workPress=dragKey=dropKey=null;draggingTask=false;Invalidate();}
         if(!Capture&&windowHeld)FinishWindowMove(false);
